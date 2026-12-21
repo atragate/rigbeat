@@ -24,6 +24,7 @@ import java.io.OutputStreamWriter
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
+import kotlin.math.roundToInt
 
 /** The PC is about to [action] ("restart" or "shutdown"); [endsAt] is on the [android.os.SystemClock.elapsedRealtime] clock. */
 data class PowerCountdown(val action: String, val endsAt: Long, val seconds: Int)
@@ -35,6 +36,7 @@ data class PanelState(
     val layout: PanelLayout? = null,
     val values: Values? = null,
     val history: Map<String, List<Float>> = emptyMap(),
+    val disks: DiskActivity = DiskActivity(),
     val log: List<LogLine> = emptyList(),
     val apps: List<AppItem> = emptyList(),
     val game: GameMessage? = null,
@@ -46,6 +48,23 @@ data class PanelState(
     /** [android.os.SystemClock.elapsedRealtime] of the last values message, to spot a stalled host. */
     val receivedAt: Long = 0,
 )
+
+/** Stores one bar per disk sample and leaves gaps when a screen stopped receiving samples. */
+data class DiskActivity(
+    val sample: DiskSample? = null,
+    val points: Map<String, List<Float>> = emptyMap(),
+) {
+    fun append(next: DiskSample?): DiskActivity {
+        if (next == null || next.time == sample?.time) return this
+        val elapsed = sample?.let { next.time - it.time }
+        val gaps = elapsed?.let { (it / 1000.0).roundToInt() - 1 }?.coerceIn(0, PanelLink.HISTORY_SIZE - 1) ?: 0
+        val skipped = List(gaps) { Float.NaN }
+        return DiskActivity(next, next.items.associate { disk ->
+            val previous = points[disk.id].orEmpty().takeIf { elapsed != null && elapsed > 0 }.orEmpty()
+            disk.id to (previous + skipped + (disk.active?.toFloat() ?: Float.NaN)).takeLast(PanelLink.HISTORY_SIZE)
+        })
+    }
+}
 
 /**
  * Keeps one TCP connection to the host on 127.0.0.1 (forwarded by adb reverse) and reconnects
@@ -152,15 +171,23 @@ class PanelLink(
 
     private fun apply(message: HostMessage) {
         when (message) {
-            is HostHello -> _state.update { it.copy(connected = true, host = message) }
+            is HostHello -> _state.update {
+                it.copy(connected = true, host = message, disks = if (it.host?.host == message.host) it.disks else DiskActivity())
+            }
             is PanelLayout -> _state.update { current ->
                 val kept = message.trackedIds()
                 current.copy(connected = true, layout = message, history = current.history.filterKeys { it in kept })
             }
             is Values -> _state.update { current ->
-                current.copy(connected = true, values = message, history = appendHistory(current, message), receivedAt = SystemClock.elapsedRealtime())
+                current.copy(
+                    connected = true, values = message, history = appendHistory(current, message),
+                    disks = current.disks.append(message.disks), receivedAt = SystemClock.elapsedRealtime(),
+                )
             }
-            is LogLine -> _state.update { current -> current.copy(log = (current.log + message).takeLast(LOG_SIZE)) }
+            is LogLine -> _state.update { current ->
+                // The host replays its recent events when returning from a detail screen.
+                if (message in current.log) current else current.copy(log = (current.log + message).takeLast(LOG_SIZE))
+            }
             is GameMessage -> _state.update { current -> current.copy(game = message.takeIf { it.name != null }) }
             is AppsMessage -> _state.update { current -> current.copy(apps = message.items) }
             is Command -> {

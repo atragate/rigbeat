@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -42,9 +43,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -92,15 +97,178 @@ internal fun BackdropChart(points: List<Float>, tile: Tile, tone: Color, palette
 
 /** The busiest apps as small icons, the busiest in the middle and a little larger. */
 @Composable
-internal fun AppsStrip(apps: List<AppItem>, palette: Palette, modifier: Modifier) {
+internal fun AppsStrip(apps: List<AppItem>, palette: Palette, modifier: Modifier, onOpen: () -> Unit) {
     val slots = when (apps.size) {
         0 -> emptyList()
         1 -> listOf(apps[0])
         2 -> listOf(apps[1], apps[0])
         else -> listOf(apps[1], apps[0], apps[2])
     }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(7f.d(), Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClickLabel = "Open app details",
+            role = Role.Button,
+            onClick = onOpen,
+        ),
+        horizontalArrangement = Arrangement.spacedBy(7f.d(), Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         for (app in slots) AppIcon(app, if (app === apps[0]) 40f else 27f, palette, app === apps[0])
+    }
+}
+
+@Composable
+internal fun AppsDetailScreen(apps: List<AppItem>, palette: Palette, onClose: () -> Unit) {
+    LaunchedEffect(Unit) {
+        delay(90_000)
+        onClose()
+    }
+    Frame(Modifier.fillMaxSize().detailDismissGestures(onClose), palette) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8f.d())) {
+            Txt("Top apps", 22f, palette.text, weight = FontWeight.Bold)
+            if (apps.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Txt("No apps reported", 15f, palette.muted)
+                }
+            } else {
+                AppRanking(apps, palette, Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppRanking(apps: List<AppItem>, palette: Palette, modifier: Modifier) {
+    BoxWithConstraints(modifier) {
+        val gap = minOf(5f.d(), 6.dp)
+        val columns = ((maxWidth + gap) / (260.dp + gap)).toInt().coerceAtLeast(1)
+        val wide = columns > 1
+        val leaderWidth = maxWidth * (if (wide) 0.38f else 0.43f)
+        val beside = apps.drop(1).take(2)
+        val pending = apps.size - beside.size - 1
+        val spacious = pending <= columns * 2
+        val preferredHeight = if (wide) 104f else 153f
+        val leaderHeight = minOf((preferredHeight * if (spacious) 1.5f else 1f).d(), maxHeight * if (spacious) 0.58f else 0.42f)
+        val listHeight = (maxHeight - leaderHeight - gap).coerceAtLeast(0.dp)
+        val minRowHeight = maxOf(33.dp, 30f.d())
+        val rowsThatFit = ((listHeight + gap) / (minRowHeight + gap)).toInt()
+        val below = apps.drop(1 + beside.size).take(rowsThatFit * columns).withIndex().toList()
+        val rowCount = ((below.size + columns - 1) / columns).coerceAtLeast(1)
+        val rowHeight = minOf(72f.d(), ((listHeight + gap) / rowCount - gap - 0.5.dp).coerceAtLeast(0.dp))
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.fillMaxWidth().height(leaderHeight), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                LeadingAppCard(apps.first(), palette, stackedMetrics = !wide, Modifier.width(leaderWidth).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    for ((index, app) in beside.withIndex()) {
+                        AppRankRow(index + 2, app, palette, Modifier.weight(1f), compact = !wide)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (group in below.chunked(rowCount)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        for ((index, app) in group) AppRankRow(index + beside.size + 2, app, palette, Modifier.height(rowHeight))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeadingAppCard(app: AppItem, palette: Palette, stackedMetrics: Boolean, modifier: Modifier) {
+    BoxWithConstraints(
+        modifier.clip(RoundedCornerShape(9f.d()))
+            .background(lerp(palette.surface, palette.accent, 0.08f))
+            .padding(horizontal = 9f.d(), vertical = 6f.d()),
+    ) {
+        val cardHeight = maxHeight.value / LocalScale.current
+        val iconSize = (cardHeight * 0.31f).coerceIn(24f, 48f)
+        val metricSize = (cardHeight * if (stackedMetrics) 0.14f else 0.24f).coerceIn(14f, 31f)
+        val nameSize = (cardHeight * if (stackedMetrics) 0.16f else 0.25f).coerceIn(17f, 28f)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3f.d())) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(app, iconSize, palette, top = false)
+                Spacer(Modifier.weight(1f))
+                Txt("#1", 13f, palette.accent, weight = FontWeight.Bold, mono = true)
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                AppName(app.name, nameSize, palette)
+            }
+            AppMetrics(app, palette, size = metricSize, stacked = stackedMetrics, featured = true)
+        }
+    }
+}
+
+@Composable
+private fun AppRankRow(rank: Int, app: AppItem, palette: Palette, modifier: Modifier, compact: Boolean = false) {
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(5f.d())).background(palette.background)
+            .padding(horizontal = 7f.d(), vertical = 2f.d()),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(
+            Modifier.weight(1f, fill = false).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5f.d()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Txt(rank.toString(), 12f, palette.muted, Modifier.width(16f.d()), mono = true)
+            AppIcon(app, if (compact) 20f else 23f, palette, top = false)
+            AppName(app.name, if (compact) 14f else 15f, palette, Modifier.weight(1f))
+        }
+        val inset = if (compact) 0f else 49f
+        Box(Modifier.padding(start = inset.d())) {
+            AppMetrics(app, palette, size = if (compact) 11f else 12f)
+        }
+    }
+}
+
+@Composable
+private fun AppName(name: String, size: Float, palette: Palette, modifier: Modifier = Modifier) {
+    BasicText(
+        name, modifier,
+        style = TextStyle(color = palette.text, fontWeight = FontWeight.SemiBold),
+        maxLines = 2,
+        autoSize = TextAutoSize.StepBased(8f.s(), size.s(), 0.5f.s()),
+    )
+}
+
+@Composable
+private fun AppMetrics(app: AppItem, palette: Palette, size: Float, stacked: Boolean = false, featured: Boolean = false) {
+    val cpu = app.cpu?.let { "${format(it, 1)}%" } ?: "—"
+    val ram = app.memoryBytes?.let { formatBytes(it.toDouble()) }?.let { "${it.text} ${it.unit}" } ?: "—"
+    val processes = app.processCount?.toString() ?: "—"
+    val metrics: @Composable (Modifier) -> Unit = { metricModifier ->
+        AppMetric("cpu", "CPU", cpu, palette.accent, palette, size, featured, metricModifier)
+        AppMetric("ram", "RAM", ram, palette.text, palette, size, featured, metricModifier)
+        AppMetric("taskview", "Processes", processes, palette.text, palette, size, featured, metricModifier)
+    }
+    if (stacked) {
+        Column { metrics(Modifier) }
+    } else {
+        Row(Modifier.fillMaxWidth().height((size + 5f).d()), horizontalArrangement = Arrangement.spacedBy(3f.d())) {
+            metrics(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun AppMetric(icon: String, label: String, value: String, color: Color, palette: Palette, size: Float, featured: Boolean, modifier: Modifier) {
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4f.d()),
+    ) {
+        val iconSize = if (featured) size * 0.72f else size
+        IconGlyph(icon, palette.muted, Modifier.size(iconSize.d()).semantics { contentDescription = label })
+        BasicText(
+            value,
+            style = TextStyle(color = color, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(8f.s(), size.s(), 0.5f.s()),
+        )
     }
 }
 
@@ -134,6 +302,39 @@ private fun rememberGameIcon(game: GameMessage?) = remember(game?.icon) {
             val bytes = Base64.decode(data, Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
         }.getOrNull()
+    }
+}
+
+internal fun Modifier.detailDismissGestures(onClose: () -> Unit): Modifier = pointerInput(Unit) {
+    var lastTap = 0L
+    awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false)
+        val began = System.currentTimeMillis()
+        var start = 0f
+        var closed = false
+        var pointers = 1
+        var moved = 0f
+        while (true) {
+            val event = awaitPointerEvent()
+            val down = event.changes.filter { it.pressed }
+            if (down.isEmpty()) break
+            pointers = maxOf(pointers, down.size)
+            moved = maxOf(moved, (down[0].position - first.position).getDistance())
+            if (down.size >= 2) {
+                val distance = (down[0].position - down[1].position).getDistance()
+                if (start == 0f) start = distance
+                else if (!closed && distance < start * 0.72f) {
+                    closed = true
+                    onClose()
+                }
+            }
+            event.changes.forEach { it.consume() }
+        }
+        val now = System.currentTimeMillis()
+        if (!closed && pointers == 1 && moved < 48f && now - began < 300) {
+            if (now - lastTap < 450) onClose()
+            lastTap = now
+        }
     }
 }
 
@@ -179,38 +380,7 @@ internal fun DetailScreen(tile: Tile, state: PanelState, palette: Palette, onClo
     val gameIcon = if (gameScreen) rememberGameIcon(state.game) else null
 
     Frame(
-        Modifier.fillMaxSize().pointerInput(Unit) {
-            var lastTap = 0L
-            awaitEachGesture {
-                val first = awaitFirstDown(requireUnconsumed = false)
-                val began = System.currentTimeMillis()
-                var start = 0f
-                var closed = false
-                var pointers = 1
-                var moved = 0f
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val down = event.changes.filter { it.pressed }
-                    if (down.isEmpty()) break
-                    pointers = maxOf(pointers, down.size)
-                    moved = maxOf(moved, (down[0].position - first.position).getDistance())
-                    if (down.size >= 2) {
-                        val distance = (down[0].position - down[1].position).getDistance()
-                        if (start == 0f) start = distance
-                        else if (!closed && distance < start * 0.72f) {
-                            closed = true
-                            onClose()
-                        }
-                    }
-                    event.changes.forEach { it.consume() }
-                }
-                val now = System.currentTimeMillis()
-                if (!closed && pointers == 1 && moved < 48f && now - began < 300) {
-                    if (now - lastTap < 450) onClose()
-                    lastTap = now
-                }
-            }
-        },
+        Modifier.fillMaxSize().detailDismissGestures(onClose),
         palette, edge = base.copy(alpha = 0.55f),
     ) {
         if (gameScreen) GameBackdrop(gameIcon, base, Modifier.matchParentSize())
@@ -315,7 +485,7 @@ private fun PartPanel(part: Part, tile: Tile, state: PanelState, base: Color, pa
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7f.d())) {
                         AppIcon(app, 20f, palette, false)
                         Txt(app.name, 12.5f, palette.text, Modifier.weight(1f))
-                        Txt("${"%.1f".format(app.cpu)}%", 12.5f, base, weight = FontWeight.Bold)
+                        Txt(app.cpu?.let { "${format(it, 1)}%" } ?: "—", 12.5f, base, weight = FontWeight.Bold)
                     }
                 }
             }

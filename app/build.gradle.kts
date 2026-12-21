@@ -13,8 +13,8 @@ android {
         applicationId = "com.rigbeat.panel"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.5.3"
+        versionCode = 24
+        versionName = "1.5.10"
     }
 
     buildTypes {

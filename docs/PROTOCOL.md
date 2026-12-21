@@ -138,6 +138,21 @@ Sent about once a second. `null` means the reading is unavailable and draws as a
 A panel that hears nothing for 5 seconds treats the host as gone and reconnects. The header shows
 NO DATA when values stop arriving but the connection stays open.
 
+#### Physical disk activity
+
+A disk tile with `"diskDetails":true` opens the physical disk cards. The host includes a
+`disks` object in `values` on the dashboard and on the disk detail screen, so the panel can
+build history before the detail opens. Its timestamp is the disk sampling time and can repeat
+across telemetry packets.
+
+```json
+{"type":"values","t":1765480000100,"v":{"disk.read":5800000,"disk.write":2300000},"disks":{"t":1765480000000,"items":[{"id":"0 C:","name":"Disk 0 (C:)","active":37.8,"read":5800000,"write":2300000}]}}
+```
+
+`active` is the percentage of the sampling interval the device was busy with I/O, from 0
+to 100. `read` and `write` are bytes per second. A missing counter is represented by
+`null`. Disks are keyed by `id` for the duration of their reported presence.
+
 ### `log`
 
 One line of the event log. The host sends its recent lines when a panel connects, then new ones as
@@ -149,16 +164,27 @@ they happen.
 
 `level` is `INFO` (green), `WARN` (amber) or `ERROR` (red).
 
+When Top apps is enabled, the host emits one `INFO` line with source `apps` on a change of CPU leader.
+The line includes the new leader's name, CPU, available RAM usage and process count. Repeated samples
+of the same leader and samples with no CPU activity produce no additional line.
+
 ### `apps`
 
-The busiest applications by CPU, busiest first, at most five. The phone shows the first three as small icons beside
-the log (the busiest in the middle) and all five in the CPU detail view.
+Apps ranked by combined CPU use, then resident memory. Processes with the same executable name
+form one entry, and background programs can appear alongside desktop apps. The dashboard shows
+up to three icons beside the log, with the busiest in the middle. Tapping the strip opens Top apps
+(`{"type":"view","screen":"detail","tile":"@apps"}`). The host supplies up to 64 apps to that
+view, and the panel fits the ranking to the available screen area. The
+dashboard and CPU detail receive the five highest ranks.
 
 ```json
-{"type":"apps","items":[{"name":"chrome","cpu":12.5,"icon":"<base64 PNG>"},{"name":"Code","cpu":3.1}]}
+{"type":"apps","items":[{"name":"chrome","cpu":12.5,"memoryBytes":450000000,"processCount":8,"icon":"<base64 PNG>"},{"name":"Code","cpu":0,"memoryBytes":110000000,"processCount":3}]}
 ```
 
-A missing `icon` is drawn as the first letter of the name. Icons are sent again with every message; hosts keep them small.
+CPU is a percentage of total machine capacity. Quiet apps stay eligible. CPU and RAM totals
+include the readings the host can access. `memoryBytes` sums resident memory and may count shared
+pages in more than one process. Missing readings display a dash. A missing `icon` is drawn as
+the first letter of the name. The panel also groups the individual PID readings from CPUSTATS 1.2.8.
 
 ### `game`
 

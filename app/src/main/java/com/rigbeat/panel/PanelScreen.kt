@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -124,17 +123,7 @@ internal fun PanelScreen(state: PanelState, identify: String?, kiosk: String, on
     val palette = remember(layout?.theme) { Palette.of(layout?.theme ?: Defaults) }
     val shift by burnInShift()
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(palette.background)
-            // A panel, not a phone: every touch is swallowed.
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                }
-            },
-    ) {
+    Box(Modifier.fillMaxSize().background(palette.background)) {
         Box(Modifier.fillMaxSize().offset(shift.first.dp, shift.second.dp).padding(10.dp)) {
             if (state.connected && layout != null) Dashboard(state, layout, palette, onView, controls)
             else Waiting(palette, state.host?.host)
@@ -192,13 +181,26 @@ private fun Dashboard(state: PanelState, layout: PanelLayout, palette: Palette, 
             .coerceIn(0.6f, 3f)
         var open by remember { mutableStateOf<Tile?>(null) }
         var controlsOpen by remember { mutableStateOf(false) }
-        LaunchedEffect(open, controlsOpen) { onView(if (controlsOpen) "@control" else open?.let { it.id.ifEmpty { it.label } }) }
+        var appsOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(layout.apps) { if (layout.apps <= 0) appsOpen = false }
+        LaunchedEffect(open, controlsOpen, appsOpen) {
+            onView(when {
+                controlsOpen -> "@control"
+                appsOpen -> "@apps"
+                else -> open?.let { it.id.ifEmpty { it.label } }
+            })
+        }
         CompositionLocalProvider(LocalScale provides scale, LocalOpen provides { open = it }, LocalOpenControls provides { controlsOpen = true }) {
             Box(Modifier.fillMaxSize()) {
-                if (layout.rows.isEmpty()) LegacyDashboard(state, layout, palette, landscape)
-                else RowsDashboard(state, layout, palette, landscape)
-                open?.let { DetailScreen(it, state, palette) { open = null } }
-                if (controlsOpen) ControlScreen(layout, controls, palette, state.values) { controlsOpen = false }
+                val tile = open
+                when {
+                    controlsOpen -> ControlScreen(layout, controls, palette, state.values) { controlsOpen = false }
+                    appsOpen -> AppsDetailScreen(state.apps, palette) { appsOpen = false }
+                    tile?.diskDetails == true -> DiskDetailScreen(tile, state.disks, palette) { open = null }
+                    tile != null -> DetailScreen(tile, state, palette) { open = null }
+                    layout.rows.isEmpty() -> LegacyDashboard(state, layout, palette, landscape) { appsOpen = true }
+                    else -> RowsDashboard(state, layout, palette, landscape) { appsOpen = true }
+                }
                 state.power?.let { PowerCountdownOverlay(it, palette) { controls.onPower("cancel") } }
             }
         }
@@ -206,7 +208,7 @@ private fun Dashboard(state: PanelState, layout: PanelLayout, palette: Palette, 
 }
 
 @Composable
-private fun RowsDashboard(state: PanelState, layout: PanelLayout, palette: Palette, landscape: Boolean) {
+private fun RowsDashboard(state: PanelState, layout: PanelLayout, palette: Palette, landscape: Boolean, onApps: () -> Unit) {
     val gap = 6f.d()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
         HeaderBar(layout, state, palette)
@@ -222,13 +224,7 @@ private fun RowsDashboard(state: PanelState, layout: PanelLayout, palette: Palet
             for (tile in layout.rows.flatMap { it.tiles })
                 RichTile(tile, state, palette, Modifier.fillMaxWidth().weight(if (tile.kind == "card") 1.7f else 1f))
         }
-        if (layout.log != null || layout.apps > 0) {
-            val lines = (layout.log?.lines ?: 4).coerceIn(1, 8)
-            Row(Modifier.fillMaxWidth().height((lines * 14.5f + 2f).d())) {
-                if (layout.log != null) LogStrip(state.log, lines, palette, Modifier.weight(1f).fillMaxHeight()) else Spacer(Modifier.weight(1f))
-                if (layout.apps > 0) AppsStrip(state.apps.take(3), palette, Modifier.width(124f.d()).fillMaxHeight())
-            }
-        }
+        DashboardFooter(state, layout, palette, compactLog = !landscape, onApps = onApps)
     }
 }
 
@@ -246,7 +242,7 @@ private fun RichTile(tile: Tile, state: PanelState, palette: Palette, base: Modi
 
 /** Hosts that send a flat tile list instead of rows. */
 @Composable
-private fun LegacyDashboard(state: PanelState, layout: PanelLayout, palette: Palette, landscape: Boolean) {
+private fun LegacyDashboard(state: PanelState, layout: PanelLayout, palette: Palette, landscape: Boolean, onApps: () -> Unit) {
     val columns = columnsFor(layout.columns, landscape)
     val rows = remember(layout.tiles, columns) { rows(layout.tiles, columns) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6f.d())) {
@@ -262,8 +258,19 @@ private fun LegacyDashboard(state: PanelState, layout: PanelLayout, palette: Pal
                 if (used < columns) Spacer(Modifier.weight((columns - used).toFloat()))
             }
         }
-        layout.log?.let { log ->
-            LogStrip(state.log, log.lines.coerceIn(1, 8), palette, Modifier.fillMaxWidth().height((log.lines.coerceIn(1, 8) * 14.5f + 2f).d()))
+        DashboardFooter(state, layout, palette, compactLog = !landscape, onApps = onApps)
+    }
+}
+
+@Composable
+private fun DashboardFooter(state: PanelState, layout: PanelLayout, palette: Palette, compactLog: Boolean, onApps: () -> Unit) {
+    if (layout.log == null && layout.apps <= 0) return
+    val lines = (layout.log?.lines ?: 4).coerceIn(1, 8)
+    Row(Modifier.fillMaxWidth().height((lines * 14.5f + 2f).d())) {
+        if (layout.log != null) LogStrip(state.log, lines, palette, Modifier.weight(1f).fillMaxHeight(), compactLog)
+        else Spacer(Modifier.weight(1f))
+        if (layout.apps > 0) {
+            AppsStrip(state.apps.take(layout.apps.coerceAtMost(3)), palette, Modifier.width(124f.d()).fillMaxHeight(), onApps)
         }
     }
 }

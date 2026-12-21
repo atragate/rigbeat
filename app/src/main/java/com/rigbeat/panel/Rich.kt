@@ -332,7 +332,7 @@ internal fun TextTile(tile: Tile, state: PanelState, palette: Palette, modifier:
 // ---- Log ---------------------------------------------------------------------------------------
 
 @Composable
-internal fun LogStrip(lines: List<LogLine>, count: Int, palette: Palette, modifier: Modifier) {
+internal fun LogStrip(lines: List<LogLine>, count: Int, palette: Palette, modifier: Modifier, compact: Boolean) {
     val blink = rememberInfiniteTransition(label = "cursor")
     val cursor by blink.animateFloat(0f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "cursor")
     Row(modifier) {
@@ -355,10 +355,12 @@ internal fun LogStrip(lines: List<LogLine>, count: Int, palette: Palette, modifi
                 val last = index == shown.lastIndex
                 BasicText(
                     buildAnnotatedString {
-                        withStyle(SpanStyle(color = palette.muted)) { append("[${clockText(line.time)}]  ") }
-                        withStyle(SpanStyle(color = levelColor, fontWeight = FontWeight.Bold)) { append(line.level.uppercase().padEnd(5)) }
-                        withStyle(SpanStyle(color = palette.accent2)) { append(line.source.take(8).padEnd(9)) }
-                        withStyle(SpanStyle(color = palette.muted)) { append("> ") }
+                        if (!compact || (line.source != "apps" && line.source != "proc")) {
+                            withStyle(SpanStyle(color = palette.muted)) { append("[${clockText(line.time)}]  ") }
+                            withStyle(SpanStyle(color = levelColor, fontWeight = FontWeight.Bold)) { append(line.level.uppercase().padEnd(5)) }
+                            withStyle(SpanStyle(color = palette.accent2)) { append(line.source.take(8).padEnd(9)) }
+                            withStyle(SpanStyle(color = palette.muted)) { append("> ") }
+                        }
                         withStyle(SpanStyle(color = if (levelColor == palette.accent) palette.text else levelColor)) { append(line.message) }
                         if (last) withStyle(SpanStyle(color = palette.text.copy(alpha = cursor))) { append(" _") }
                     },

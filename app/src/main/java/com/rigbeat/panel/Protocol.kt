@@ -3,13 +3,17 @@ package com.rigbeat.panel
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /** Wire format shared with the PC host. See docs/PROTOCOL.md. */
 object Protocol {
@@ -49,16 +53,52 @@ object Protocol {
             runCatching { value.jsonPrimitive.contentOrNull }.getOrNull()
         } ?: emptyMap()
         val time = element["t"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: System.currentTimeMillis()
-        return Values(time, numbers, strings)
+        return Values(time, numbers, strings, parseDisks(element["disks"] as? JsonObject))
     }
 
-    private fun parseApps(element: JsonObject): AppsMessage = AppsMessage(
-        element["items"]?.jsonArray?.mapNotNull { item ->
+    private fun parseDisks(element: JsonObject?): DiskSample? {
+        val time = (element?.get("t") as? JsonPrimitive)?.longOrNull ?: return null
+        val items = element["items"] as? JsonArray ?: return null
+        return DiskSample(time, items.mapNotNull { node ->
+            val disk = node as? JsonObject ?: return@mapNotNull null
+            val id = (disk["id"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            DiskReading(
+                id = id,
+                name = (disk["name"] as? JsonPrimitive)?.contentOrNull ?: id,
+                active = (disk["active"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0),
+                read = (disk["read"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it >= 0 },
+                write = (disk["write"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it >= 0 },
+            )
+        }.distinctBy { it.id })
+    }
+
+    private fun parseApps(element: JsonObject): AppsMessage {
+        var hasIndividualProcesses = false
+        val items = element["items"]?.jsonArray?.mapNotNull { item ->
             val entry = item as? JsonObject ?: return@mapNotNull null
             val name = entry["name"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            AppItem(name, entry["cpu"]?.jsonPrimitive?.doubleOrNull ?: 0.0, entry["icon"]?.jsonPrimitive?.contentOrNull)
-        } ?: emptyList(),
-    )
+            if (entry["pid"]?.jsonPrimitive?.intOrNull != null) hasIndividualProcesses = true
+            AppItem(
+                name = name,
+                cpu = entry["cpu"]?.jsonPrimitive?.doubleOrNull,
+                icon = entry["icon"]?.jsonPrimitive?.contentOrNull,
+                memoryBytes = entry["memoryBytes"]?.jsonPrimitive?.longOrNull,
+                processCount = entry["processCount"]?.jsonPrimitive?.intOrNull,
+            )
+        }.orEmpty()
+        if (!hasIndividualProcesses) return AppsMessage(items)
+
+        // CPUSTATS 1.2.8 sent individual processes. Combine the processes it supplies.
+        val grouped = items.groupBy { it.name.lowercase() }.values.map { group ->
+            group.first().copy(
+                cpu = group.mapNotNull { it.cpu }.takeIf { it.isNotEmpty() }?.sum(),
+                icon = group.firstNotNullOfOrNull { it.icon },
+                memoryBytes = group.mapNotNull { it.memoryBytes }.takeIf { it.isNotEmpty() }?.sum(),
+                processCount = group.sumOf { it.processCount ?: 1 },
+            )
+        }
+        return AppsMessage(grouped.sortedWith(compareByDescending<AppItem> { it.cpu }.thenByDescending { it.memoryBytes }))
+    }
 
     private fun parseLog(element: JsonObject): LogLine? {
         val message = element["msg"]?.jsonPrimitive?.contentOrNull ?: return null
@@ -180,6 +220,8 @@ data class Tile(
     val more: List<Stat> = emptyList(),
     /** Extra panels of the detail view: per-core bars, meters, text facts and the busiest apps. */
     val parts: List<Part> = emptyList(),
+    /** The disk detail shows physical-device readings from the values message. */
+    val diskDetails: Boolean = false,
 )
 
 /**
@@ -216,7 +258,12 @@ data class Values(
     val time: Long,
     val numbers: Map<String, Double?>,
     val strings: Map<String, String?>,
+    val disks: DiskSample? = null,
 ) : HostMessage
+
+data class DiskReading(val id: String, val name: String, val active: Double?, val read: Double?, val write: Double?)
+
+data class DiskSample(val time: Long, val items: List<DiskReading>)
 
 data class LogLine(val time: Long, val level: String, val source: String, val message: String) : HostMessage
 
@@ -252,8 +299,14 @@ data class PanelStatus(
     val kiosk: String,
 )
 
-/** The busiest applications, busiest first. [icon] is a base64 PNG, or null to draw the first letter. */
-data class AppItem(val name: String, val cpu: Double, val icon: String?)
+/** A ranked application with combined process readings. [icon] is a base64 PNG when available. */
+data class AppItem(
+    val name: String,
+    val cpu: Double?,
+    val icon: String?,
+    val memoryBytes: Long? = null,
+    val processCount: Int? = null,
+)
 
 data class AppsMessage(val items: List<AppItem>) : HostMessage
 

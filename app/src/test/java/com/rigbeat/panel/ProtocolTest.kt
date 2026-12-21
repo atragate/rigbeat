@@ -32,6 +32,21 @@ class ProtocolTest {
     }
 
     @Test
+    fun diskHistoryKeepsIndependentBarsAndSkipsRepeatedSamples() {
+        val wire = Protocol.parse(
+            """{"type":"values","disks":{"t":2000,"items":[{"id":"0 C:","name":"Disk 0 (C:)","active":42.5,"read":1000,"write":null},{"id":"1 D:","active":0} ]}}""",
+        ) as Values
+        val sample = wire.disks!!
+        assertEquals(DiskReading("0 C:", "Disk 0 (C:)", 42.5, 1000.0, null), sample.items[0])
+        val initial = DiskActivity().append(sample)
+        assertEquals(mapOf("0 C:" to listOf(42.5f), "1 D:" to listOf(0f)), initial.points)
+        assertEquals(initial, initial.append(sample))
+        val after = initial.append(DiskSample(5000, listOf(sample.items[0].copy(active = 8.0))))
+        assertEquals(listOf(42.5f, Float.NaN, Float.NaN, 8f), after.points["0 C:"])
+        assertEquals(setOf("0 C:"), after.points.keys)
+    }
+
+    @Test
     fun ignoresBlankMalformedAndUnknownMessages() {
         assertNull(Protocol.parse(""))
         assertNull(Protocol.parse("{not json"))
@@ -136,14 +151,25 @@ class ProtocolTest {
 
     @Test
     fun parsesAppsAndDetailStats() {
-        val apps = Protocol.parse("""{"type":"apps","items":[{"name":"Chrome","cpu":12.5,"icon":"AAAA"},{"name":"Code","cpu":3}]}""") as AppsMessage
+        val apps = Protocol.parse("""{"type":"apps","items":[{"name":"Chrome","cpu":12.5,"icon":"AAAA","memoryBytes":450000000,"processCount":3},{"name":"Code","cpu":3}]}""") as AppsMessage
         assertEquals(listOf("Chrome", "Code"), apps.items.map { it.name })
-        assertEquals("AAAA", apps.items[0].icon)
-        assertEquals(null, apps.items[1].icon)
+        assertEquals(AppItem("Chrome", 12.5, "AAAA", 450_000_000, 3), apps.items[0])
+        assertEquals(AppItem("Code", 3.0, null), apps.items[1])
 
         val layout = Protocol.parse("""{"type":"layout","apps":3,"rows":[{"tiles":[{"kind":"card","id":"cpu.load","more":[{"label":"THREADS","id":"cpu.threads"}]}]}]}""") as PanelLayout
         assertEquals(3, layout.apps)
         assertEquals("THREADS", layout.rows[0].tiles[0].more[0].label)
+    }
+
+    @Test
+    fun groupsIndividualProcessesFromThePreviousHost() {
+        val apps = Protocol.parse(
+            """{"type":"apps","items":[{"name":"Other","pid":10,"cpu":10},{"name":"Chrome","pid":21,"cpu":7,"memoryBytes":4000},{"name":"chrome","pid":44,"cpu":6,"icon":"AAAA","memoryBytes":2000},{"name":"Chrome","pid":51},{"name":"Quiet","pid":52,"cpu":0},{"name":"Unknown","pid":53}]}""",
+        ) as AppsMessage
+        assertEquals(listOf("Chrome", "Other", "Quiet", "Unknown"), apps.items.map { it.name })
+        assertEquals(AppItem("Chrome", 13.0, "AAAA", 6_000, 3), apps.items.first())
+        assertEquals(0.0, apps.items[2].cpu)
+        assertNull(apps.items.last().cpu)
     }
 
     @Test
