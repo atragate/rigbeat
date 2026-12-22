@@ -155,6 +155,8 @@ data class PanelLayout(
     val shortcuts: List<ShortcutItem> = emptyList(),
     /** Draw only the `compact` tiles (CPU, RAM, GPU) as large gauges, with an `fps` banner while a game runs. Set on the PC. */
     val compact: Boolean = false,
+    /** Which compact design to draw: `rings`, `rows` or `bold`. Unknown names draw rings. */
+    val design: String = "rings",
     val sections: List<SectionItem> = emptyList(),
 ) : HostMessage {
     val allTiles: List<Tile> get() = tiles + rows.flatMap { it.tiles }

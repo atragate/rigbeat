@@ -29,6 +29,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
@@ -78,6 +79,16 @@ class PanelActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             panel.state.distinctUntilChangedBy { it.connected }.collect { onConnectionChanged(it.connected) }
+        }
+
+        // Close the app when the PC has been unreachable for 30 seconds; a reconnect inside that time cancels it.
+        lifecycleScope.launch {
+            panel.state.distinctUntilChangedBy { it.connected }.collectLatest { state ->
+                if (!state.connected) {
+                    delay(NO_CONNECTION_QUIT_MS)
+                    finishAndRemoveTask()
+                }
+            }
         }
 
         setContent {
@@ -321,6 +332,7 @@ class PanelActivity : ComponentActivity() {
     private fun identity(): String = listOf(Build.MANUFACTURER, Build.MODEL, serial).filter { it.isNotBlank() }.joinToString(" · ")
 
     companion object {
+        private const val NO_CONNECTION_QUIT_MS = 30_000L
         const val EXTRA_SERIAL = "rigbeat.serial"
         const val EXTRA_PORT = "rigbeat.port"
         private const val IDENTIFY_MS = 5_000L

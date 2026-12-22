@@ -9,6 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -123,8 +126,11 @@ internal fun PanelScreen(state: PanelState, identify: String?, kiosk: String, on
     val palette = remember(layout?.theme) { Palette.of(layout?.theme ?: Defaults) }
     val shift by burnInShift()
 
-    Box(Modifier.fillMaxSize().background(palette.background)) {
-        Box(Modifier.fillMaxSize().offset(shift.first.dp, shift.second.dp).padding(10.dp)) {
+    // The bold design paints its soft surface colour over the whole screen, so it runs into the camera and edges.
+    val page = if (layout?.compact == true && layout.design == "bold") palette.surface else palette.background
+    Box(Modifier.fillMaxSize().background(page)) {
+        // Keep everything clear of the camera cutout; nothing else (status or navigation bars) is shown while running.
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).offset(shift.first.dp, shift.second.dp).padding(10.dp)) {
             if (state.connected && layout != null) Dashboard(state, layout, palette, onView, controls)
             else Waiting(palette, state.host?.host)
         }
