@@ -46,7 +46,7 @@ internal fun RowsDesign(panels: List<Tile>, banner: Tile?, state: PanelState, pa
     Column(Modifier.fillMaxSize()) {
         if (banner != null) RowsBanner(state, palette)
         for (tile in panels) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
+            Box(Modifier.fillMaxWidth().height(1.dp).bleed(palette.border, left = true, right = true))
             RowsRow(tile, state, palette, landscape, Modifier.weight(1f).fillMaxWidth())
         }
     }
@@ -137,34 +137,34 @@ internal fun BoldDesign(panels: List<Tile>, banner: Tile?, state: PanelState, pa
         Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (landscape) Row(Modifier.weight(2.1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 metrics.forEachIndexed { index, tile ->
-                    if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(palette.border))
+                    if (index > 0) Box(Modifier.width(1.dp).fillMaxHeight().bleed(palette.border, top = true))
                     BoldMetric(tile, state, palette, Modifier.weight(1f).fillMaxHeight())
                 }
             } else for (tile in metrics) BoldMetric(tile, state, palette, Modifier.weight(1f).fillMaxWidth())
             if (memory != null) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
+                Box(Modifier.fillMaxWidth().height(1.dp).bleed(palette.border, left = banner == null || !landscape, right = true))
                 BoldMemory(memory, state, palette, Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
     if (landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (banner != null) BoldFps(state, palette, Modifier.fillMaxHeight().weight(0.32f))
+            if (banner != null) BoldFps(state, palette, Modifier.fillMaxHeight().weight(0.32f), landscape = true)
             content(Modifier.weight(1f).fillMaxHeight())
         }
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (banner != null) BoldFps(state, palette, Modifier.fillMaxWidth().height(96.dp))
+            if (banner != null) BoldFps(state, palette, Modifier.fillMaxWidth().height(96.dp), landscape = false)
             content(Modifier.weight(1f).fillMaxWidth())
         }
     }
 }
 
 @Composable
-private fun BoldFps(state: PanelState, palette: Palette, modifier: Modifier) {
+private fun BoldFps(state: PanelState, palette: Palette, modifier: Modifier, landscape: Boolean) {
     val fps = state.values?.numbers?.get("fps")
     val icon = rememberGameIcon(state.game)
-    BoxWithConstraints(modifier.clip(RectangleShape).background(palette.accent), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.bleed(palette.accent, left = true, top = true, right = !landscape, bottom = landscape), contentAlignment = Alignment.Center) {
         val tall = maxHeight > maxWidth
         val size = if (tall) min(maxWidth.value * 0.5f, maxHeight.value * 0.3f) else min(maxHeight.value * 0.55f, maxWidth.value * 0.2f)
         val on = if (palette.accent.luminance() > 0.5f) Color.Black else Color.White

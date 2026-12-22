@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -128,11 +130,18 @@ internal fun PanelScreen(state: PanelState, identify: String?, kiosk: String, on
 
     // The bold design paints its soft surface colour over the whole screen, so it runs into the camera and edges.
     val page = if (layout?.compact == true && layout.design == "bold") palette.surface else palette.background
+    // Only content keeps clear of the camera cutout; backgrounds that touch an edge reach under it (see Modifier.bleed).
+    val cutout = WindowInsets.displayCutout.asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    val reach = 14.dp // the 10 dp page padding plus room for the burn-in shift
+    val bleed = Bleed(cutout.calculateLeftPadding(direction) + reach, cutout.calculateTopPadding() + reach, cutout.calculateRightPadding(direction) + reach, cutout.calculateBottomPadding() + reach)
     Box(Modifier.fillMaxSize().background(page)) {
-        // Keep everything clear of the camera cutout; nothing else (status or navigation bars) is shown while running.
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).offset(shift.first.dp, shift.second.dp).padding(10.dp)) {
-            if (state.connected && layout != null) Dashboard(state, layout, palette, onView, controls)
-            else Waiting(palette, state.host?.host)
+        CompositionLocalProvider(LocalBleed provides bleed) {
+            // Nothing else (status or navigation bars) is shown while running.
+            Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).offset(shift.first.dp, shift.second.dp).padding(10.dp)) {
+                if (state.connected && layout != null) Dashboard(state, layout, palette, onView, controls)
+                else Waiting(palette, state.host?.host)
+            }
         }
         if (identify != null) Identify(identify, kiosk, palette)
     }

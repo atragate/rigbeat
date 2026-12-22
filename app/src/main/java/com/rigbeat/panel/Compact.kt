@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +50,26 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+/** How far past the content area a background may reach to bleed to each screen edge: the camera cutout plus the page padding. */
+internal data class Bleed(val left: Dp = 0.dp, val top: Dp = 0.dp, val right: Dp = 0.dp, val bottom: Dp = 0.dp)
+
+internal val LocalBleed = compositionLocalOf { Bleed() }
+
+/**
+ * Paints [color] behind this element and carries it to the chosen screen edges, under the camera cutout. Only content is
+ * kept clear of the safe area; backgrounds run all the way to the edge and may be cut off by it.
+ */
+internal fun Modifier.bleed(color: Color, left: Boolean = false, top: Boolean = false, right: Boolean = false, bottom: Boolean = false): Modifier = composed {
+    val reach = LocalBleed.current
+    drawBehind {
+        val l = if (left) reach.left.toPx() else 0f
+        val t = if (top) reach.top.toPx() else 0f
+        val r = if (right) reach.right.toPx() else 0f
+        val b = if (bottom) reach.bottom.toPx() else 0f
+        drawRect(color, Offset(-l, -t), Size(size.width + l + r, size.height + t + b))
+    }
+}
+
 /**
  * The compact panel: CPU, RAM and GPU as large gauges with two readings under each, and an FPS banner while a game
  * runs. The PC chooses it and the colours, so there is nothing to tap here.
@@ -65,11 +89,11 @@ internal fun CompactDashboard(state: PanelState, layout: PanelLayout, palette: P
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (tile in panels) CompactPanel(tile, state, palette, Modifier.weight(1f).fillMaxHeight())
             }
-            if (banner != null) FpsBanner(banner, state, palette, Modifier.align(Alignment.TopCenter).fillMaxWidth(0.4f).fillMaxHeight(0.2f))
+            if (banner != null) FpsBanner(banner, state, palette, Modifier.align(Alignment.TopCenter).fillMaxWidth(0.4f).fillMaxHeight(0.2f), fullWidth = false)
         }
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-            if (banner != null) FpsBanner(banner, state, palette, Modifier.fillMaxWidth().height(52.dp))
+            if (banner != null) FpsBanner(banner, state, palette, Modifier.fillMaxWidth().height(52.dp), fullWidth = true)
             for (tile in panels) CompactPanel(tile, state, palette, Modifier.weight(1f).fillMaxWidth())
         }
     }
@@ -258,11 +282,11 @@ internal fun MemoryStick(fraction: Float, tone: Color, palette: Palette, modifie
 
 /** The game's icon and name, then its frame rate, on a plate hanging from the top edge. */
 @Composable
-private fun FpsBanner(tile: Tile, state: PanelState, palette: Palette, modifier: Modifier) {
+private fun FpsBanner(tile: Tile, state: PanelState, palette: Palette, modifier: Modifier, fullWidth: Boolean) {
     val fps = state.values?.numbers?.get("fps")
     val icon = rememberGameIcon(state.game)
     val base = parseColor(tile.accent) ?: palette.accent
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)).background(palette.surface), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.bleed(palette.surface, top = true, left = fullWidth, right = fullWidth).clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)).background(palette.surface), contentAlignment = Alignment.Center) {
         val size = min(maxHeight.value * 0.52f, maxWidth.value * 0.12f).coerceAtLeast(12f)
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((size * 0.4f).dp)) {
             if (icon != null) Image(icon, null, Modifier.size((size * 1.1f).dp).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Fit)
