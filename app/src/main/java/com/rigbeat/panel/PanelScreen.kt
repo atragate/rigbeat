@@ -198,6 +198,7 @@ private fun Dashboard(state: PanelState, layout: PanelLayout, palette: Palette, 
                     appsOpen -> AppsDetailScreen(state.apps, palette) { appsOpen = false }
                     tile?.diskDetails == true -> DiskDetailScreen(tile, state.disks, palette) { open = null }
                     tile != null -> DetailScreen(tile, state, palette) { open = null }
+                    layout.compact -> CompactDashboard(state, layout, palette, landscape)
                     layout.rows.isEmpty() -> LegacyDashboard(state, layout, palette, landscape) { appsOpen = true }
                     else -> RowsDashboard(state, layout, palette, landscape) { appsOpen = true }
                 }

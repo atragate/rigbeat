@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 
 /**
  * Small line icons drawn on a canvas, named by the host: `cpu`, `gpu`, `ram`, `disk`, `net`,
- * `temp`, `pulse`, `bolt`, `clock`, `up`, `down`, `terminal`. An unknown name draws nothing.
+ * `temp`, `layers`, `pulse`, `bolt`, `clock`, `up`, `down`, `terminal`. An unknown name draws nothing.
  */
 @Composable
 fun IconGlyph(name: String?, color: Color, modifier: Modifier = Modifier) {
@@ -78,6 +78,11 @@ private fun DrawScope.drawIcon(name: String, color: Color) {
             line(0.5f, 0.12f, 0.5f, 0.6f)
             line(0.38f, 0.12f, 0.38f, 0.62f); line(0.62f, 0.12f, 0.62f, 0.62f)
             line(0.38f, 0.12f, 0.62f, 0.12f)
+        }
+        "layers" -> {
+            poly(0.5f to 0.1f, 0.92f to 0.32f, 0.5f to 0.54f, 0.08f to 0.32f, close = true)
+            poly(0.08f to 0.5f, 0.5f to 0.72f, 0.92f to 0.5f)
+            poly(0.08f to 0.68f, 0.5f to 0.9f, 0.92f to 0.68f)
         }
         "pulse" -> poly(0.04f to 0.55f, 0.28f to 0.55f, 0.42f to 0.2f, 0.58f to 0.85f, 0.72f to 0.55f, 0.96f to 0.55f)
         "bolt" -> poly(0.58f to 0.04f, 0.24f to 0.54f, 0.5f to 0.54f, 0.4f to 0.96f, 0.78f to 0.4f, 0.52f to 0.4f, close = true)

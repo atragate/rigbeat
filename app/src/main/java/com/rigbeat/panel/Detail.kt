@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,12 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.composed
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,11 +71,25 @@ import kotlin.math.sqrt
 /** Opens the full-screen detail of a tile. Provided by the dashboard. */
 internal val LocalOpen = compositionLocalOf<(Tile) -> Unit> { {} }
 
-/** A tap opens the tile's detail view. Nothing else on the panel reacts to touch. */
+/** A double tap opens the tile's detail view, so a stray touch does nothing. */
 @Composable
 internal fun Modifier.tappable(tile: Tile): Modifier {
     val open = LocalOpen.current
-    return clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { open(tile) }
+    return onDoubleTap("Open ${tile.label} details") { open(tile) }
+}
+
+/**
+ * Runs [action] on a double tap and ignores single taps. Accessibility services get a plain click action, so
+ * TalkBack users are not asked to double tap twice.
+ */
+internal fun Modifier.onDoubleTap(label: String, action: () -> Unit): Modifier = composed {
+    val current by rememberUpdatedState(action)
+    this
+        .pointerInput(Unit) { detectTapGestures(onDoubleTap = { current() }) }
+        .semantics(mergeDescendants = false) {
+            role = Role.Button
+            onClick(label) { current(); true }
+        }
 }
 
 // ---- Faded chart behind a card -----------------------------------------------------------------
@@ -105,13 +126,7 @@ internal fun AppsStrip(apps: List<AppItem>, palette: Palette, modifier: Modifier
         else -> listOf(apps[1], apps[0], apps[2])
     }
     Row(
-        modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClickLabel = "Open app details",
-            role = Role.Button,
-            onClick = onOpen,
-        ),
+        modifier.onDoubleTap("Open app details", onOpen),
         horizontalArrangement = Arrangement.spacedBy(7f.d(), Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -296,7 +311,7 @@ internal fun AppIcon(app: AppItem, size: Float, palette: Palette, top: Boolean) 
 }
 
 @Composable
-private fun rememberGameIcon(game: GameMessage?) = remember(game?.icon) {
+internal fun rememberGameIcon(game: GameMessage?) = remember(game?.icon) {
     game?.icon?.let { data ->
         runCatching {
             val bytes = Base64.decode(data, Base64.DEFAULT)

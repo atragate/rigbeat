@@ -103,8 +103,8 @@ Tapping a tile opens it full screen. `more` holds extra stats shown only there, 
 | `info` | Text facts. Each item's `id` is a key in `values.s`; items without a value are hidden. |
 | `apps` | The busiest applications from the `apps` message. |
 
-A tile's key is its `id`, or its `label` when it has none. A two-finger pinch or a double tap goes back; a single tap
-never does, and the view closes by itself after a while.
+A tile's key is its `id`, or its `label` when it has none. A double tap on a tile opens its view, so a stray touch does
+nothing. A two-finger pinch or a double tap goes back; a single tap never does, and the view closes by itself after a while.
 
 #### Stats
 
@@ -253,7 +253,7 @@ its screen on and stops re-waking it, and the host does not relaunch it. On the 
 
 ## Control screen
 
-A layout with `"controls": true` makes the host name in the header tappable. It opens a screen with brightness, the
+A layout with `"controls": true` makes the host name in the header respond to a double tap. It opens a screen with brightness, the
 sections to show (`sections`: `key`, `label`, `on`), media and capture keys and program shortcuts (`media: true`,
 `shortcuts`: `id`, `label`), and PC power (`power: true`). The phone sends:
 
@@ -289,3 +289,11 @@ adb shell am broadcast -a com.rigbeat.panel.action.RELEASE -n com.rigbeat.panel/
 ```
 
 The receiver needs `android.permission.DUMP`, which the adb shell has and normal apps do not.
+
+## Compact panel
+
+A layout with `"compact": true` draws only its `compact` tiles (CPU, RAM, GPU) as large tick-ring gauges. Each tile's `id`
+is the load, `rows` are the lines under the number (a stat with an empty `label` shows its `icon` instead) and `stats`
+are the two readings in the strip below. A tile with `"kind": "fps"` is drawn as a banner with the running game's icon,
+name and the `fps` reading; the host only sends it while a game runs. The colours come from `theme`. The mode has no
+detail views and only the PC can switch it on or off.

@@ -71,11 +71,11 @@ internal class PanelControls(
 /** Opens the control screen. Provided by the dashboard. */
 internal val LocalOpenControls = compositionLocalOf { {} }
 
-/** Tapping the host name in the header opens the control screen when the host offers it. */
+/** Double tapping the host name in the header opens the control screen when the host offers it. */
 @Composable
 internal fun Modifier.opensControls(enabled: Boolean): Modifier {
     val open = LocalOpenControls.current
-    return if (enabled) clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { open() } else this
+    return if (enabled) onDoubleTap("Open controls") { open() } else this
 }
 
 /**

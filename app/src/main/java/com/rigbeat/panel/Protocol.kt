@@ -153,6 +153,8 @@ data class PanelLayout(
     /** The PC accepts media keys, capture keys and shortcuts from phones. */
     val media: Boolean = false,
     val shortcuts: List<ShortcutItem> = emptyList(),
+    /** Draw only the `compact` tiles (CPU, RAM, GPU) as large gauges, with an `fps` banner while a game runs. Set on the PC. */
+    val compact: Boolean = false,
     val sections: List<SectionItem> = emptyList(),
 ) : HostMessage {
     val allTiles: List<Tile> get() = tiles + rows.flatMap { it.tiles }
@@ -189,7 +191,7 @@ data class PanelTheme(
 )
 
 /**
- * One cell of the layout. [kind] picks how it is drawn: `card` (gauge, stats and chart), `meter`
+ * One cell of the layout. [kind] picks how it is drawn: `card` (gauge, stats and chart), `compact` and `fps` (the compact panel), `meter`
  * (number and segmented bar), `io` (rows with sparklines), `text`, and the older `gauge`, `bar`,
  * `value` and `chart`. Unknown kinds draw as `value`.
  */
